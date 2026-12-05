@@ -1,142 +1,61 @@
-# 📄 PDF-RAG: Retrieval-Augmented Generation for Intelligent Document Question Answering
+# ðŸ“„ PDF-RAG: Multi-PDF Retrieval-Augmented Generation Assistant
 
-## Overview
-
-PDF-RAG is an AI-powered document intelligence system that enables users to interact with PDF documents using natural language queries. The application leverages Retrieval-Augmented Generation (RAG) to retrieve relevant information from PDF files and generate accurate, context-aware responses using a Large Language Model (LLM).
-
-Traditional document search methods rely heavily on keyword matching, often failing to capture the semantic meaning behind user queries. PDF-RAG addresses this challenge by combining semantic embeddings, vector databases, and generative AI to provide precise answers grounded in the content of the uploaded document.
-
-The system extracts textual content from PDF files, performs document analysis, generates vector embeddings using Google's EmbeddingGemma model, stores embeddings in ChromaDB, and retrieves the most relevant context through similarity search. The retrieved context is then passed to a Groq-hosted LLM, ensuring that generated responses remain relevant to the source document.
-
----
-
-## Problem Statement
-
-Organizations, researchers, students, and professionals frequently work with large PDF documents containing valuable information. Manually searching through lengthy documents is time-consuming and inefficient. Traditional search systems often struggle to understand contextual meaning, leading to inaccurate or incomplete results.
-
-The objective of this project is to develop an intelligent document question-answering system capable of understanding document content semantically and providing accurate responses based solely on information present within the uploaded PDF.
+An AI-powered document question-answering application built with Streamlit, LangChain, ChromaDB, Hugging Face `google/embeddinggemma-300m` embeddings, and Groq (`openai/gpt-oss-20b`). Upload one or multiple PDF documents, index them into a shared vector store, ask cross-document questions, and inspect answers grounded in retrieved excerpts with filename and 1-based page citations.
 
 ---
 
 ## Key Features
 
-### Document Processing
-
-* Upload and process PDF documents
-* Automatic text extraction using PyPDFLoader
-* Document content cleaning and preprocessing
-
-### Exploratory Data Analysis (EDA)
-
-* Total Pages
-* Word Count
-* Character Count
-* Chunk Statistics
-* Average Chunk Size Analysis
-
-### Semantic Search
-
-* Context-aware retrieval
-* Vector similarity search
-* Embedding-based document understanding
-
-### Retrieval-Augmented Generation
-
-* Relevant context retrieval from PDF
-* Context-grounded answer generation
-* Reduced hallucinations
-
-### Interactive User Interface
-
-* Built using Streamlit
-* PDF upload through sidebar
-* Question-answer interface
-* Retrieved context visualization
+- **Single & Multi-PDF Upload:** Upload one or multiple PDF files in the Streamlit sidebar (`maxUploadSize = 200` MB via `.streamlit/config.toml`).
+- **Collision-Safe Storage & Duplicate Filename Handling:** Saves uploads into isolated per-batch/per-file directories so files sharing a basename never overwrite one another, while displaying distinguishable labels (`report.pdf (#1)`, `report.pdf (#2)`).
+- **SHA-256 Change Detection & Stale-State Prevention:** Computes an order-preserving `(name, size, sha256)` signature using `getbuffer()` and automatically clears prior session state whenever selected uploads change.
+- **Shared Vector Store Processing:** Extracts, cleans, chunks, and indexes all uploaded PDFs together into one ephemeral ChromaDB collection configured for cosine similarity (`hnsw:space = "cosine"`).
+- **Balanced Per-PDF Retrieval:** Runs unfiltered scored search (`k=3`) for a single PDF and separate metadata-filtered scored searches (`k=3` per unique source path) for multiple PDFs so larger documents cannot crowd out smaller ones.
+- **Relevance Filtering & Grounded Citations:** Converts Chroma distances to similarity scores, filters chunks below `0.25`, deduplicates and ranks results by score, shows a deduplicated **Sources** list with filename and 1-based page numbers, and exposes expandable **Retrieved Context Snippets** with relevance scores.
+- **Explicit Insufficient-Information & Token-Limit Handling:** Refuses to answer outside retrieved context when no chunks pass threshold or when the model reports insufficient evidence; separately detects `finish_reason="length"` (empty or partial answers) and unexpected empty responses while preserving **Sources**.
+- **Collective PDF EDA & Chunk Statistics:** Displays total PDFs, pages, words, characters, total chunks, and average/largest/smallest chunk sizes across the indexed upload set.
 
 ---
 
-## System Architecture
+## How It Works
 
-```text
-                    ┌─────────────────┐
-                    │      User       │
-                    └────────┬────────┘
-                             │
-                             ▼
-                    ┌─────────────────┐
-                    │   Upload PDF    │
-                    └────────┬────────┘
-                             │
-                             ▼
-                    ┌─────────────────┐
-                    │  PyPDFLoader    │
-                    │ Text Extraction │
-                    └────────┬────────┘
-                             │
-                             ▼
-                    ┌─────────────────┐
-                    │   PDF Analysis  │
-                    │      (EDA)      │
-                    └────────┬────────┘
-                             │
-                             ▼
-                    ┌─────────────────┐
-                    │  Text Chunking  │
-                    └────────┬────────┘
-                             │
-                             ▼
-                    ┌─────────────────┐
-                    │ EmbeddingGemma  │
-                    │ Vector Creation │
-                    └────────┬────────┘
-                             │
-                             ▼
-                    ┌─────────────────┐
-                    │    ChromaDB     │
-                    │ Vector Storage  │
-                    └────────┬────────┘
-                             │
-               User Query    │
-                    │        │
-                    ▼        ▼
-                    ┌─────────────────┐
-                    │ Similarity      │
-                    │ Retrieval       │
-                    └────────┬────────┘
-                             │
-                             ▼
-                    ┌─────────────────┐
-                    │  Relevant       │
-                    │  Context        │
-                    └────────┬────────┘
-                             │
-                             ▼
-                    ┌─────────────────┐
-                    │    Groq LLM     │
-                    │  Answer Engine  │
-                    └────────┬────────┘
-                             │
-                             ▼
-                    ┌─────────────────┐
-                    │ Generated Answer│
-                    └─────────────────┘
-```
+### 1. Multi-PDF Ingestion & Shared Vector Store (`vector.py`)
+1. `create_vector_db(pdf_path)` normalizes either a single PDF path (`str`/`PathLike`) or a sequence of PDF paths (`list`/`tuple`), maintaining compatibility with both the Streamlit UI and the optional CLI entrypoint (`main.py`).
+2. `_load_pdf_pages()` loads each PDF with `PyPDFLoader`, normalizes whitespace with `clean_text()`, attaches `file_name` metadata, and raises clear errors for missing, unreadable, empty-page, or textless/scanned PDFs.
+3. All extracted pages are split collectively using `RecursiveCharacterTextSplitter` (`chunk_size=700`, `chunk_overlap=200`), embedded via `HuggingFaceEmbeddings(model_name="google/embeddinggemma-300m")`, and stored in a shared `Chroma` collection (`pdf_<uuid>`, cosine space).
+
+### 2. Balanced Retrieval & Cross-Document QA (`app.py`)
+1. **Single-PDF mode:** Executes one scored similarity search (`similarity_search_with_score(..., k=3)`).
+2. **Multi-PDF mode:** Iterates over each unique uploaded source path and executes one metadata-filtered search per document (`filter={"source": source_path}`, `k=3`), then combines results across all PDFs.
+3. **Filtering & Deduplication:** Discards empty chunks and any chunk with similarity `< 0.25` (`DEFAULT_RELEVANCE_THRESHOLD`), deduplicates chunks keeping the highest score, and orders matches in descending relevance order.
+4. **Prompt Grounding:** Formats each kept chunk with `[Source: <display_name> - Page <1-based page>]` and instructs the LLM to answer strictly from the retrieved context without fabricating citations or facts.
+
+### 3. Groq Answer Generation & Response Handling
+- Uses `ChatGroq(model_name="openai/gpt-oss-20b", temperature=0)` to synthesize answers from the formatted context.
+- **Insufficient-information behavior:**
+  - If retrieval returns zero chunks meeting the `0.25` relevance threshold, the LLM is not called and the UI shows:
+    `I could not find sufficient information in the uploaded PDF(s) to answer this question.`
+  - If the model explicitly returns that insufficient-information message, **Sources** are hidden.
+- **Generation-limit & empty-response behavior:**
+  - Checks `response.response_metadata.get("finish_reason")` via `_extract_finish_reason()` and formats responses in `_format_groq_response()`.
+  - If `finish_reason == "length"` and content is empty, displays a token-limit notice (rather than misreporting insufficient PDF evidence) and preserves **Sources**.
+  - If `finish_reason == "length"` with partial text, prepends an `**Incomplete answer:**` notice and preserves **Sources**.
+  - Unexpected empty responses (`finish_reason != "length"`) display a dedicated retry prompt while preserving **Sources**.
 
 ---
 
 ## Technology Stack
 
-| Category               | Technology                 |
-| ---------------------- | -------------------------- |
-| Programming Language   | Python                     |
-| Frontend Framework     | Streamlit                  |
-| AI Framework           | LangChain                  |
-| Embedding Model        | EmbeddingGemma-300M        |
-| Vector Database        | ChromaDB                   |
-| Large Language Model   | Llama 3.1 via Groq         |
-| PDF Processing         | PyPDFLoader                |
-| Environment Management | Python Virtual Environment |
-| Version Control        | Git & GitHub               |
+| Component | Technology |
+| --- | --- |
+| **Language** | Python |
+| **Web UI** | Streamlit (`st.set_page_config`, `AppTest`-tested) |
+| **Orchestration** | LangChain (`langchain`, `langchain-core`, `langchain-community`, `langchain-text-splitters`) |
+| **PDF Loader** | `PyPDFLoader` (`pypdf`) |
+| **Embeddings** | `google/embeddinggemma-300m` via `langchain-huggingface`, `sentence-transformers`, `transformers`, `torch` |
+| **Vector Database** | ChromaDB (`langchain-chroma`, `chromadb`, cosine similarity) |
+| **LLM Inference** | Groq API (`openai/gpt-oss-20b` via `langchain-groq`) |
+| **Configuration** | `python-dotenv` & Streamlit `st.secrets` |
 
 ---
 
@@ -144,218 +63,121 @@ The objective of this project is to develop an intelligent document question-ans
 
 ```text
 PDF-RAG/
-│
-├── app.py
-├── main.py
-├── vector.py
-├── vector_search.py
-├── requirements.txt
-├── README.md
-├── .env.example
-├── .gitignore
-├── .streamlit/
-│   └── config.toml
-│
-└── uploads/
+â”œâ”€â”€ app.py                   # Streamlit Multi-PDF UI, balanced retrieval, citations, Groq response handling
+â”œâ”€â”€ vector.py                # Multi-PDF normalization, text extraction/cleaning, chunking, shared Chroma store
+â”œâ”€â”€ main.py                  # Optional single-PDF CLI chatbot
+â”œâ”€â”€ vector_search.py         # Retrieval helper used by main.py
+â”œâ”€â”€ requirements.txt         # Pinned Python dependencies
+â”œâ”€â”€ .env.example             # Sample environment variables template
+â”œâ”€â”€ .gitignore
+â”œâ”€â”€ .streamlit/
+â”‚   â””â”€â”€ config.toml          # Streamlit server upload limit configuration (maxUploadSize = 200)
+â””â”€â”€ uploads/                 # Runtime upload workspace (git-ignored)
 ```
 
 ---
 
-## Installation
+## Local Setup & Installation
 
 ### Prerequisites
+- Python **3.11** or **3.12** (recommended).
+- A [Groq API key](https://console.groq.com/).
+- A [Hugging Face access token](https://huggingface.co/settings/tokens) with accepted access for the gated [`google/embeddinggemma-300m`](https://huggingface.co/google/embeddinggemma-300m) model.
 
-* Python **3.11**, **3.12**, or **3.13** (3.11/3.12 recommended for broadest cloud wheel support; verified locally on Python 3.13.15 on Windows).
-* A [Groq API key](https://console.groq.com/).
-* A [Hugging Face account & access token](https://huggingface.co/settings/tokens) with license acceptance for [`google/embeddinggemma-300m`](https://huggingface.co/google/embeddinggemma-300m).
-
-> **Windows Note:** `requirements.txt` pins `langsmith==0.4.52`, `langchain-core==0.3.80`, and `transformers==4.57.6` so that blocked unsigned Rust extensions (`uuid-utils` and `kernels`) are not pulled in under Windows Smart App Control.
-
-### 1. Clone Repository
+### 1. Clone the Repository
 
 ```bash
 git clone <repository-url>
 cd PDF-RAG
 ```
 
-### 2. Create Virtual Environment
+### 2. Create and Activate a Virtual Environment
 
-```bash
+**Windows (PowerShell / Command Prompt):**
+
+```powershell
 python -m venv venv
-```
-
-### 3. Activate Virtual Environment
-
-#### Windows
-
-```bash
 venv\Scripts\activate
 ```
 
-#### Linux / macOS
+**macOS / Linux:**
 
 ```bash
+python -m venv venv
 source venv/bin/activate
 ```
 
-### 4. Install Dependencies
+### 3. Install Dependencies
 
 ```bash
 pip install -r requirements.txt
 ```
 
-### 5. Authenticate Hugging Face (for EmbeddingGemma-300M)
+---
 
-Accept the model license on [`google/embeddinggemma-300m`](https://huggingface.co/google/embeddinggemma-300m), then log in locally or set `HF_TOKEN`:
+## Environment Variables & Streamlit Secrets
+
+### Option A: `.env` File (Local Development)
+Copy `.env.example` to `.env` in the repository root and fill in your credentials:
+
+```env
+GROQ_API_KEY=your_groq_api_key_here
+# Required on cloud deployments (or locally if not signed in with hf CLI) for google/embeddinggemma-300m
+HF_TOKEN=your_huggingface_token_here
+```
+
+`app.py` loads `.env` via `load_dotenv()`, reads `GROQ_API_KEY` from `os.getenv("GROQ_API_KEY")` (falling back to `st.secrets`), and propagates `HF_TOKEN` from `st.secrets` into `os.environ["HF_TOKEN"]` if not already set.
+
+If you prefer CLI login locally instead of setting `HF_TOKEN` in `.env`, run:
 
 ```bash
 hf auth login
 ```
 
----
+### Option B: `.streamlit/secrets.toml` (Local Secrets)
 
-## Environment Configuration
-
-Create a `.env` file in the project root directory (see `.env.example`):
-
-```env
-GROQ_API_KEY=your_groq_api_key
-# Optional locally if already logged in via `hf auth login`
-HF_TOKEN=your_huggingface_token
+```toml
+GROQ_API_KEY = "your_groq_api_key_here"
+HF_TOKEN = "your_huggingface_token_here"
 ```
 
-Never commit `.env` or `.streamlit/secrets.toml` to version control.
+> Never commit `.env` or `.streamlit/secrets.toml` to version control (both are excluded in `.gitignore`).
 
 ---
 
 ## Running the Application
 
-### Launch Streamlit Web Application
+### Launch the Streamlit Web App
 
 ```bash
 python -m streamlit run app.py
 ```
 
-The application will open in your browser. Upload a PDF from the sidebar, click **Process PDF** (which extracts text, builds chunks, generates `google/embeddinggemma-300m` embeddings, and populates ChromaDB), and ask questions in the main view.
+1. Open the local URL shown in the terminal (by default `http://localhost:8501`).
+2. Drag and drop one or more PDF files in the **Upload PDF** sidebar and click **Process PDF**.
+3. Review collective document metrics under **PDF EDA** and **Chunk Statistics**.
+4. Enter a question in **Ask a Question** to view the grounded answer, **Sources** (`<filename> â€“ Page <n>`), and **Retrieved Context Snippets**.
 
-### Launch CLI Chatbot (Optional)
+### Optional Single-PDF CLI Chatbot
 
 ```bash
 python main.py
 ```
 
-Enter the path to a local PDF file when prompted, then ask questions interactively (type `exit` to quit).
+Prompts for a single local PDF path and runs an interactive terminal Q&A loop (`exit` to quit).
 
 ---
 
 ## Deployment (Streamlit Community Cloud)
 
-1. Push this repository to GitHub (verify `.env`, `.streamlit/secrets.toml`, `uploads/`, and `venv/` are excluded by `.gitignore`).
-2. Sign in to [Streamlit Community Cloud](https://share.streamlit.io/) and create a new app pointing to your repository with **Main file path** set to `app.py` (Python **3.11** or **3.12** recommended).
-3. In **App settings → Secrets**, add your keys:
+1. Push your branch/repository to GitHub, ensuring `.env`, `.streamlit/secrets.toml`, `uploads/`, and `venv/` are not committed.
+2. Go to [Streamlit Community Cloud](https://share.streamlit.io/) and click **New app**.
+3. Select your GitHub repository, branch, and set **Main file path** to `app.py` (select Python **3.11** or **3.12** under advanced settings if needed).
+4. Before deploying (or in **App settings > Secrets in TOML format:
 
-   ```toml
-   GROQ_API_KEY = "your_groq_api_key"
-   HF_TOKEN = "your_huggingface_token"
-   ```
-
-4. Deploy the app. Do not publish or commit any API keys or tokens in the repository.
-
----
-
-## Application Workflow
-
-### Step 1: Upload PDF
-
-The user uploads a PDF document through the Streamlit sidebar.
-
-### Step 2: Document Processing
-
-The uploaded document is processed using PyPDFLoader to extract textual content.
-
-### Step 3: Exploratory Data Analysis
-
-The system displays document insights including:
-
-* Total Pages
-* Total Words
-* Character Count
-* Number of Chunks
-* Chunk Statistics
-
-### Step 4: Embedding Generation
-
-The extracted text is divided into overlapping chunks and converted into vector embeddings using:
-
-```text
-google/embeddinggemma-300m
+```toml
+GROQ_API_KEY = "your_groq_api_key_here"
+HF_TOKEN = "your_huggingface_token_here"
 ```
 
-### Step 5: Vector Storage
-
-Generated embeddings are stored in ChromaDB for efficient semantic retrieval.
-
-### Step 6: User Query Processing
-
-When a question is submitted:
-
-1. Query embedding is generated.
-2. Similarity search is performed.
-3. Relevant document chunks are retrieved.
-
-### Step 7: Answer Generation
-
-Retrieved context is combined with the user query and sent to the Groq-hosted LLM for answer generation.
-
-### Step 8: Response Display
-
-The generated answer and retrieved context are displayed through the Streamlit interface.
-
----
-
-## Advantages
-
-* Intelligent PDF Question Answering
-* Semantic Search Capabilities
-* Context-Aware Responses
-* Reduced Hallucinations
-* Fast Retrieval using Vector Databases
-* User-Friendly Interface
-* Scalable Architecture
-* Efficient Document Understanding
-* Improved Information Accessibility
-* Easy Integration with Additional LLMs
-
----
-
-## Applications
-
-* Academic Research Assistance
-* Research Paper Analysis
-* Technical Documentation Search
-* Cybersecurity Knowledge Retrieval
-* Enterprise Knowledge Management
-* Legal Document Exploration
-* Educational Learning Platforms
-* Report Analysis and Information Extraction
-
----
-
-## Future Enhancements
-
-* Multi-PDF Question Answering
-* Conversational Memory
-* PDF Summarization
-* Support for DOCX, TXT, and PPT Files
-* Cloud Deployment
-* User Authentication
-* Role-Based Access Control
-* Multilingual Support
-* Image and Table Understanding
-* Advanced Analytics Dashboard
-
----
-
-## Results
-
-The developed system successfully demonstrates the practical implementation of Retrieval-Augmented Generation for document intelligence. Experimental testing shows efficient document processing, accurate semantic retrieval, and context-aware answer generation. The integration of EmbeddingGemma, ChromaDB, LangChain, and Groq provides a robust framework for intelligent document interaction.
+5. Accept the model license for [`google/embeddinggemma-300m`](https://huggingface.co/google/embeddinggemma-300m) on the Hugging Face account owning `HF_TOKEN`, then deploy the app.
