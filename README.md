@@ -1,4 +1,6 @@
-# ðŸ“„ PDF-RAG: Multi-PDF Retrieval-Augmented Generation Assistant
+# 📄 PDF-RAG: Multi-PDF Retrieval-Augmented Generation Assistant
+
+🚀 **Live Demo:** [PDF RAG – Multi-PDF Assistant](https://dhruti-pdf-rag.streamlit.app/)
 
 An AI-powered document question-answering application built with Streamlit, LangChain, ChromaDB, Hugging Face `google/embeddinggemma-300m` embeddings, and Groq (`openai/gpt-oss-20b`). Upload one or multiple PDF documents, index them into a shared vector store, ask cross-document questions, and inspect answers grounded in retrieved excerpts with filename and 1-based page citations.
 
@@ -63,16 +65,16 @@ An AI-powered document question-answering application built with Streamlit, Lang
 
 ```text
 PDF-RAG/
-â”œâ”€â”€ app.py                   # Streamlit Multi-PDF UI, balanced retrieval, citations, Groq response handling
-â”œâ”€â”€ vector.py                # Multi-PDF normalization, text extraction/cleaning, chunking, shared Chroma store
-â”œâ”€â”€ main.py                  # Optional single-PDF CLI chatbot
-â”œâ”€â”€ vector_search.py         # Retrieval helper used by main.py
-â”œâ”€â”€ requirements.txt         # Pinned Python dependencies
-â”œâ”€â”€ .env.example             # Sample environment variables template
-â”œâ”€â”€ .gitignore
-â”œâ”€â”€ .streamlit/
-â”‚   â””â”€â”€ config.toml          # Streamlit server upload limit configuration (maxUploadSize = 200)
-â””â”€â”€ uploads/                 # Runtime upload workspace (git-ignored)
+├── app.py                   # Streamlit Multi-PDF UI, balanced retrieval, citations, Groq response handling
+├── vector.py                # Multi-PDF normalization, text extraction/cleaning, chunking, shared Chroma store
+├── main.py                  # Optional single-PDF CLI chatbot
+├── vector_search.py         # Retrieval helper used by main.py
+├── requirements.txt         # Pinned Python dependencies
+├── .env.example             # Sample environment variables template
+├── .gitignore
+├── .streamlit/
+│   └── config.toml          # Streamlit server upload limit configuration (maxUploadSize = 200)
+└── uploads/                 # Runtime upload workspace (git-ignored)
 ```
 
 ---
@@ -156,7 +158,7 @@ python -m streamlit run app.py
 1. Open the local URL shown in the terminal (by default `http://localhost:8501`).
 2. Drag and drop one or more PDF files in the **Upload PDF** sidebar and click **Process PDF**.
 3. Review collective document metrics under **PDF EDA** and **Chunk Statistics**.
-4. Enter a question in **Ask a Question** to view the grounded answer, **Sources** (`<filename> â€“ Page <n>`), and **Retrieved Context Snippets**.
+4. Enter a question in **Ask a Question** to view the grounded answer, **Sources** (`<filename> – Page <n>`), and **Retrieved Context Snippets**.
 
 ### Optional Single-PDF CLI Chatbot
 
@@ -173,7 +175,7 @@ Prompts for a single local PDF path and runs an interactive terminal Q&A loop (`
 1. Push your branch/repository to GitHub, ensuring `.env`, `.streamlit/secrets.toml`, `uploads/`, and `venv/` are not committed.
 2. Go to [Streamlit Community Cloud](https://share.streamlit.io/) and click **New app**.
 3. Select your GitHub repository, branch, and set **Main file path** to `app.py` (select Python **3.11** or **3.12** under advanced settings if needed).
-4. Before deploying (or in **App settings > Secrets in TOML format:
+4. Before deploying, or in **App settings > Secrets**, configure your secrets in TOML format:
 
 ```toml
 GROQ_API_KEY = "your_groq_api_key_here"
